@@ -57,10 +57,10 @@ jobs:
         if: always()
         continue-on-error: true
         env:
-          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
-          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_API_BASE: ${{ vars.FEISHU_API_BASE || secrets.FEISHU_API_BASE }}
+          FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
         run: |
           for i in 1 2 3; do
             python growth_dividend_monitor.py && break
@@ -74,10 +74,10 @@ jobs:
         if: always()
         continue-on-error: true
         env:
-          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
-          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_API_BASE: ${{ vars.FEISHU_API_BASE || secrets.FEISHU_API_BASE }}
+          FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
         run: |
           for i in 1 2 3; do
             python kechuang50_monitor.py && break
@@ -113,10 +113,10 @@ jobs:
       - name: 生成「每日一图」并推送（失败回退文字日报）
         if: always() && github.event.inputs.dry_run != 'true'
         env:
-          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
-          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_API_BASE: ${{ vars.FEISHU_API_BASE || secrets.FEISHU_API_BASE }}
+          FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
           FORCE_SEND: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
           SKIP_SEND: ${{ steps.sentmark.outputs.cache-hit == 'true' && '1' || '0' }}
         run: |

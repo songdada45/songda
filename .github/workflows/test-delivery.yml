@@ -28,10 +28,10 @@ jobs:
 
       - name: 自检
         env:
-          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
-          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_API_BASE: ${{ vars.FEISHU_API_BASE || secrets.FEISHU_API_BASE }}
+          FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
-          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+          FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
         run: |
           if [ "${{ github.event.inputs.list_chats }}" = "true" ]; then
             python check_feishu.py --list-chats
