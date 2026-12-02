@@ -420,7 +420,11 @@ def feishu_send_post(png_path, title, lines, key_suffix="", data_date="",
     import requests
     app_id = os.environ.get("FEISHU_APP_ID", "cli_aae07cacb1785bdb")
     app_secret = os.environ.get("FEISHU_APP_SECRET", "")
-    chat_id = os.environ.get("FEISHU_CHAT_ID", "oc_228f22564f13ddf89372bcbfb0513921")
+    # 收件人：优先 FEISHU_RECEIVE_ID（可私聊 open_id 或群 chat_id）
+    recv_id = (os.environ.get("FEISHU_RECEIVE_ID")
+               or os.environ.get("FEISHU_CHAT_ID", "oc_228f22564f13ddf89372bcbfb0513921"))
+    recv_type = os.environ.get("FEISHU_RECEIVE_ID_TYPE", "chat_id")
+    chat_id = recv_id
     if not app_secret:
         print("[chart] 未配置 FEISHU_APP_SECRET，跳过发送")
         return False
@@ -461,9 +465,9 @@ def feishu_send_post(png_path, title, lines, key_suffix="", data_date="",
                              "content": [[{"tag": "text", "text": ln}] for ln in lines]
                                         + [[{"tag": "img", "image_key": k}] for k in img_keys]}}
         resp = requests.post(
-            f"{API_BASE}/open-apis/im/v1/messages?receive_id_type=chat_id",
+            f"{API_BASE}/open-apis/im/v1/messages?receive_id_type={recv_type}",
             headers={"Authorization": f"Bearer {at}"},
-            json={"receive_id": chat_id, "msg_type": "post",
+            json={"receive_id": recv_id, "msg_type": "post",
                   "content": json.dumps(content, ensure_ascii=False)}, timeout=30)
         resp.raise_for_status()
         rd = resp.json()

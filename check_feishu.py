@@ -16,7 +16,9 @@ import requests
 API_BASE = os.environ.get("FEISHU_API_BASE", "https://open.feishu.cn").rstrip("/")
 APP_ID = os.environ.get("FEISHU_APP_ID", "")
 APP_SECRET = os.environ.get("FEISHU_APP_SECRET", "")
-CHAT_ID = os.environ.get("FEISHU_CHAT_ID", "")
+CHAT_ID = (os.environ.get("FEISHU_RECEIVE_ID")
+           or os.environ.get("FEISHU_CHAT_ID", ""))
+RECV_TYPE = os.environ.get("FEISHU_RECEIVE_ID_TYPE", "chat_id")
 
 
 def mask(s, keep=6):
@@ -30,7 +32,7 @@ def main():
     print(f"API 域名 : {API_BASE}")
     print(f"App ID   : {mask(APP_ID, 8)}")
     print(f"App Secret: {'已配置' if APP_SECRET else '未配置'}")
-    print(f"Chat ID  : {mask(CHAT_ID, 8)}")
+    print(f"收件人    : {mask(CHAT_ID, 8)}（类型 {RECV_TYPE}）")
     if not (APP_ID and APP_SECRET and CHAT_ID):
         print("\n[×] 缺少必要环境变量（FEISHU_APP_ID / FEISHU_APP_SECRET / FEISHU_CHAT_ID）")
         return 2
@@ -81,7 +83,7 @@ def main():
             "content": json.dumps({"text": "【投递自检】能收到这条说明新租户通道正常。"},
                                   ensure_ascii=False)}
     try:
-        r = requests.post(f"{API_BASE}/open-apis/im/v1/messages?receive_id_type=chat_id",
+        r = requests.post(f"{API_BASE}/open-apis/im/v1/messages?receive_id_type={RECV_TYPE}",
                           headers={"Authorization": f"Bearer {at}"},
                           json=body, timeout=20)
         d = r.json()

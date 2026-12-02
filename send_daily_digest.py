@@ -20,7 +20,10 @@ PARTS = [("① 创红 · 创业板指 vs 中证红利", "01_创红.txt", "创红
 
 APP_ID = os.environ.get("FEISHU_APP_ID", "cli_aae07cacb1785bdb")
 APP_SECRET = os.environ.get("FEISHU_APP_SECRET", "")
-CHAT_ID = os.environ.get("FEISHU_CHAT_ID", "oc_228f22564f13ddf89372bcbfb0513921")
+RECV_ID = (os.environ.get("FEISHU_RECEIVE_ID")
+           or os.environ.get("FEISHU_CHAT_ID", "oc_228f22564f13ddf89372bcbfb0513921"))
+RECV_TYPE = os.environ.get("FEISHU_RECEIVE_ID_TYPE", "chat_id")
+CHAT_ID = RECV_ID
 API_BASE = os.environ.get("FEISHU_API_BASE", "https://open.feishu.cn").rstrip("/")
 
 
@@ -154,9 +157,9 @@ def send_text(text: str) -> bool:
             print("[digest] 取 token 失败:", td)
             return False
         resp = requests.post(
-            f"{API_BASE}/open-apis/im/v1/messages?receive_id_type=chat_id",
+            f"{API_BASE}/open-apis/im/v1/messages?receive_id_type={RECV_TYPE}",
             headers={"Authorization": f"Bearer {td['tenant_access_token']}"},
-            json={"receive_id": CHAT_ID, "msg_type": "text",
+            json={"receive_id": RECV_ID, "msg_type": "text",
                   "content": json.dumps({"text": text}, ensure_ascii=False)}, timeout=20)
         resp.raise_for_status()
         rd = resp.json()

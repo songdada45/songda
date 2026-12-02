@@ -61,6 +61,8 @@ jobs:
           FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
+          FEISHU_RECEIVE_ID: ${{ vars.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ vars.FEISHU_RECEIVE_ID_TYPE }}
         run: |
           for i in 1 2 3; do
             python growth_dividend_monitor.py && break
@@ -78,6 +80,8 @@ jobs:
           FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
+          FEISHU_RECEIVE_ID: ${{ vars.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ vars.FEISHU_RECEIVE_ID_TYPE }}
         run: |
           for i in 1 2 3; do
             python kechuang50_monitor.py && break
@@ -117,6 +121,8 @@ jobs:
           FEISHU_APP_ID: ${{ vars.FEISHU_APP_ID || secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ vars.FEISHU_CHAT_ID || secrets.FEISHU_CHAT_ID }}
+          FEISHU_RECEIVE_ID: ${{ vars.FEISHU_RECEIVE_ID }}
+          FEISHU_RECEIVE_ID_TYPE: ${{ vars.FEISHU_RECEIVE_ID_TYPE }}
           FORCE_SEND: ${{ github.event.inputs.force == 'true' && '1' || '0' }}
           SKIP_SEND: ${{ steps.sentmark.outputs.cache-hit == 'true' && '1' || '0' }}
         run: |
