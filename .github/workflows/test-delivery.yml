@@ -7,6 +7,10 @@ on:
         description: "是否发一条测试消息（true=发，false=只验 token）"
         type: boolean
         default: false
+      list_chats:
+        description: "列出机器人所在的群（用于拿 chat_id）"
+        type: boolean
+        default: false
 
 jobs:
   check:
@@ -29,7 +33,9 @@ jobs:
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
         run: |
-          if [ "${{ github.event.inputs.send_test }}" = "true" ]; then
+          if [ "${{ github.event.inputs.list_chats }}" = "true" ]; then
+            python check_feishu.py --list-chats
+          elif [ "${{ github.event.inputs.send_test }}" = "true" ]; then
             python check_feishu.py --send
           else
             python check_feishu.py

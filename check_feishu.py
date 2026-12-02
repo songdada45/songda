@@ -25,6 +25,7 @@ def mask(s, keep=6):
 
 def main():
     send = "--send" in sys.argv
+    list_chats = "--list-chats" in sys.argv
     print("=== 飞书投递自检 ===")
     print(f"API 域名 : {API_BASE}")
     print(f"App ID   : {mask(APP_ID, 8)}")
@@ -52,8 +53,27 @@ def main():
     at = d["tenant_access_token"]
     print(f"[1] token 获取成功（{at[:8]}…）")
 
+    if list_chats:
+        try:
+            r = requests.get(f"{API_BASE}/open-apis/im/v1/chats",
+                             headers={"Authorization": f"Bearer {at}"},
+                             params={"page_size": 50}, timeout=20)
+            d2 = r.json()
+            if d2.get("code") != 0:
+                print(f"\n[×] 获取群列表失败 code={d2.get('code')} msg={d2.get('msg')}")
+                print("    → 需要应用开通 im:chat:readonly 权限；也可直接在群设置里复制群链接")
+            else:
+                items = (d2.get("data") or {}).get("items") or []
+                print(f"\n[2] 机器人所在群（共 {len(items)} 个）：")
+                for it in items:
+                    print(f"    chat_id={it.get('chat_id')}  名称={it.get('name')}")
+                print("    → 把要接收报告的群的 chat_id 填到 FEISHU_CHAT_ID")
+        except Exception as e:  # noqa: BLE001
+            print(f"\n[×] 获取群列表异常：{e}")
+        return 0
+
     if not send:
-        print("\n[2] 跳过发消息（加 --send 可发测试消息）")
+        print("\n[2] 跳过发消息（加 --send 可发测试消息；加 --list-chats 可列出群）")
         return 0
 
     # 2) 发一条测试文本
