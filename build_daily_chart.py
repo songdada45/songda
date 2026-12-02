@@ -23,6 +23,7 @@ REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
 OUT_DIR = Path.cwd() / ".daily_digest"
+API_BASE = os.environ.get("FEISHU_API_BASE", "https://open.feishu.cn").rstrip("/")
 OUT_DIR.mkdir(exist_ok=True)
 PNG = OUT_DIR / "daily_dashboard.png"
 
@@ -352,7 +353,7 @@ def build(d1, d2, now=None):
 # ───────────────────────── 飞书 ─────────────────────────
 def _feishu_token(app_id, app_secret):
     import requests
-    r = requests.post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+    r = requests.post(f"{API_BASE}/open-apis/auth/v3/tenant_access_token/internal",
                       json={"app_id": app_id, "app_secret": app_secret}, timeout=15)
     d = r.json()
     return d.get("tenant_access_token") if d.get("code") == 0 else None
@@ -368,7 +369,7 @@ def already_sent_today(chat_id, key_text, app_id, app_secret):
         at = _feishu_token(app_id, app_secret)
         if not at:
             return False
-        r = requests.get("https://open.feishu.cn/open-apis/im/v1/messages",
+        r = requests.get(f"{API_BASE}/open-apis/im/v1/messages",
                          headers={"Authorization": f"Bearer {at}"},
                          params={"container_id_type": "chat", "container_id": chat_id,
                                  "sort_type": "ByCreateTimeDesc", "page_size": 20},
@@ -430,7 +431,7 @@ def feishu_send_post(png_path, title, lines, key_suffix="", data_date="",
     key = f"每日一图 {_data_date[5:]}{key_suffix}"
 
     try:
-        r = requests.post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+        r = requests.post(f"{API_BASE}/open-apis/auth/v3/tenant_access_token/internal",
                           json={"app_id": app_id, "app_secret": app_secret}, timeout=15)
         r.raise_for_status()
         tok = r.json()
@@ -443,7 +444,7 @@ def feishu_send_post(png_path, title, lines, key_suffix="", data_date="",
             if not pth or not os.path.exists(pth):
                 continue
             with open(pth, "rb") as f:
-                up = requests.post("https://open.feishu.cn/open-apis/im/v1/images",
+                up = requests.post(f"{API_BASE}/open-apis/im/v1/images",
                                    headers={"Authorization": f"Bearer {at}"},
                                    files={"image_type": (None, "message"),
                                           "image": (os.path.basename(pth), f, "image/png")},
@@ -460,7 +461,7 @@ def feishu_send_post(png_path, title, lines, key_suffix="", data_date="",
                              "content": [[{"tag": "text", "text": ln}] for ln in lines]
                                         + [[{"tag": "img", "image_key": k}] for k in img_keys]}}
         resp = requests.post(
-            "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id",
+            f"{API_BASE}/open-apis/im/v1/messages?receive_id_type=chat_id",
             headers={"Authorization": f"Bearer {at}"},
             json={"receive_id": chat_id, "msg_type": "post",
                   "content": json.dumps(content, ensure_ascii=False)}, timeout=30)

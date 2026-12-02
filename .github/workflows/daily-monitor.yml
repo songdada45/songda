@@ -57,6 +57,7 @@ jobs:
         if: always()
         continue-on-error: true
         env:
+          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
           FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
@@ -73,6 +74,7 @@ jobs:
         if: always()
         continue-on-error: true
         env:
+          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
           FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
@@ -111,6 +113,7 @@ jobs:
       - name: 生成「每日一图」并推送（失败回退文字日报）
         if: always() && github.event.inputs.dry_run != 'true'
         env:
+          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
           FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
           FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
           FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}

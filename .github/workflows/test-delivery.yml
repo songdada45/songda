@@ -1,0 +1,36 @@
+name: 投递通道自检
+
+on:
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: "是否发一条测试消息（true=发，false=只验 token）"
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 安装依赖
+        run: pip install requests
+
+      - name: 自检
+        env:
+          FEISHU_API_BASE: ${{ secrets.FEISHU_API_BASE }}
+          FEISHU_APP_ID: ${{ secrets.FEISHU_APP_ID }}
+          FEISHU_APP_SECRET: ${{ secrets.FEISHU_APP_SECRET }}
+          FEISHU_CHAT_ID: ${{ secrets.FEISHU_CHAT_ID }}
+        run: |
+          if [ "${{ github.event.inputs.send_test }}" = "true" ]; then
+            python check_feishu.py --send
+          else
+            python check_feishu.py
+          fi

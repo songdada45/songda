@@ -21,6 +21,7 @@ PARTS = [("① 创红 · 创业板指 vs 中证红利", "01_创红.txt", "创红
 APP_ID = os.environ.get("FEISHU_APP_ID", "cli_aae07cacb1785bdb")
 APP_SECRET = os.environ.get("FEISHU_APP_SECRET", "")
 CHAT_ID = os.environ.get("FEISHU_CHAT_ID", "oc_228f22564f13ddf89372bcbfb0513921")
+API_BASE = os.environ.get("FEISHU_API_BASE", "https://open.feishu.cn").rstrip("/")
 
 
 def _strip(title: str) -> str:
@@ -91,7 +92,7 @@ def compose(parts: dict) -> str:
 
 def _feishu_token(app_id, app_secret):
     import requests
-    r = requests.post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+    r = requests.post(f"{API_BASE}/open-apis/auth/v3/tenant_access_token/internal",
                       json={"app_id": app_id, "app_secret": app_secret}, timeout=15)
     d = r.json()
     return d.get("tenant_access_token") if d.get("code") == 0 else None
@@ -104,7 +105,7 @@ def already_sent_today(chat_id, key_text, app_id, app_secret):
         at = _feishu_token(app_id, app_secret)
         if not at:
             return False
-        r = requests.get("https://open.feishu.cn/open-apis/im/v1/messages",
+        r = requests.get(f"{API_BASE}/open-apis/im/v1/messages",
                          headers={"Authorization": f"Bearer {at}"},
                          params={"container_id_type": "chat", "container_id": chat_id,
                                  "sort_type": "ByCreateTimeDesc", "page_size": 20},
@@ -145,7 +146,7 @@ def send_text(text: str) -> bool:
         return True
     try:
         r = requests.post(
-            "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
+            f"{API_BASE}/open-apis/auth/v3/tenant_access_token/internal",
             json={"app_id": APP_ID, "app_secret": APP_SECRET}, timeout=15)
         r.raise_for_status()
         td = r.json()
@@ -153,7 +154,7 @@ def send_text(text: str) -> bool:
             print("[digest] 取 token 失败:", td)
             return False
         resp = requests.post(
-            "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id",
+            f"{API_BASE}/open-apis/im/v1/messages?receive_id_type=chat_id",
             headers={"Authorization": f"Bearer {td['tenant_access_token']}"},
             json={"receive_id": CHAT_ID, "msg_type": "text",
                   "content": json.dumps({"text": text}, ensure_ascii=False)}, timeout=20)
