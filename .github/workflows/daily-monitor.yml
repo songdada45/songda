@@ -66,11 +66,11 @@ jobs:
         run: |
           for i in 1 2 3; do
             python growth_dividend_monitor.py && break
-            echo "创红第 $i 次失败，60s 后重试"; sleep 60
+            echo "创红第 $i 次失败，240s 后重试"; sleep 240
           done
-      - name: 冷却 90s，避免同一出口 IP 连续请求被限流
+      - name: 冷却 180s，避免同一出口 IP 连续请求被限流
         if: always()
-        run: sleep 90
+        run: sleep 180
 
       - name: 运行科创50/红利风格轮动监控(科创版)
         if: always()
@@ -85,7 +85,7 @@ jobs:
         run: |
           for i in 1 2 3; do
             python kechuang50_monitor.py && break
-            echo "科红第 $i 次失败，60s 后重试"; sleep 60
+            echo "科红第 $i 次失败，240s 后重试"; sleep 240
           done
       - name: 取数据日
         id: dd

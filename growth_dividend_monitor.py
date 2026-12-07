@@ -112,6 +112,8 @@ def _cache_finalized_today(saved_at: str | None, today_str: str) -> bool:
 
 CACHE_DIR = Path.cwd() / ".growth_dividend_cache"
 CACHE_DIR.mkdir(exist_ok=True)
+# 两套方案共用 000922 红利指数：本目录缺失时借用另一套的缓存，避免重复抓取被限流
+OTHER_CACHE_DIR = Path.cwd() / ".kechuang50_cache"
 
 # ─── 飞书推送配置 (GitHub Actions 通过 Secrets 注入) ───
 FEISHU_APP_ID = os.environ.get("FEISHU_APP_ID", "cli_aae07cacb1785bdb")
@@ -323,19 +325,23 @@ def fetch_eastmoney(code: str, days: int) -> list[dict] | None:
 
 def load_cache(index_code: str) -> dict | None:
     """返回完整缓存 payload {version, records, saved_at?}; 无/失效/不足返回 None。"""
-    cache_file = CACHE_DIR / f"{index_code}.json"
-    if not cache_file.exists():
-        return None
-    try:
-        data = json.loads(cache_file.read_text(encoding="utf-8"))
-        # 版本锁: 策略参数变更后旧缓存自动失效, 强制重抓
-        if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
-            return None
-        records = data.get("records")
-        if isinstance(records, list) and len(records) >= 15:
-            return data
-    except Exception:
-        pass
+    for _dir in (CACHE_DIR, OTHER_CACHE_DIR):
+        cache_file = _dir / f"{index_code}.json"
+        if not cache_file.exists():
+            continue
+        try:
+            data = json.loads(cache_file.read_text(encoding="utf-8"))
+            # 版本锁: 策略参数变更后旧缓存自动失效, 强制重抓
+            if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+                continue
+            records = data.get("records")
+            if isinstance(records, list) and len(records) >= 15:
+                if _dir is not CACHE_DIR:
+                    print(f"  [缓存] {index_code} 本目录缺失，借用 {_dir.name}")
+                    save_cache(index_code, records)   # 顺手落一份到自己目录
+                return data
+        except Exception:
+            continue
     return None
 
 
