@@ -124,10 +124,13 @@ def verdict(d):
         pending = "exit"
     elif sig == "成长" and not in_growth:
         pending = "entry"
+    pol = d.get("policy") or {}
+    if pending == "entry" and pol.get("current_blocked"):
+        pending = "blocked"
     return dict(last=last, in_growth=in_growth, weight=weight, pos=pos,
                 buy_trigger=buy_trigger, need_up=need_up,
                 sell_trigger=sell_trigger, hold_days=hold_days,
-                sig=sig, pending=pending)
+                sig=sig, pending=pending, policy=pol)
 
 
 # ───────────────────────── 画图 ─────────────────────────
@@ -205,6 +208,8 @@ def draw_panel(fig, gs, d, v, title):
         _sub = "收盘已跌破下轨 · 明日开盘清仓"
     elif v.get("pending") == "entry":
         _sub = "收盘已上穿上轨 · 明日开盘买入"
+    elif v.get("pending") == "blocked":
+        _sub = "政策底冷却中 · 暂不买入"
     ax2.text(0.06, 0.855, _sub, color=C_DIM, fontsize=10, va="top")
 
     # 状态条
@@ -234,7 +239,19 @@ def draw_panel(fig, gs, d, v, title):
                  color=C_DIM, fontsize=8.5)
 
     # 关键数字
-    if v.get("pending") == "exit":
+    if v.get("pending") == "blocked":
+        _pol = v.get("policy") or {}
+        ax2.text(0.06, 0.565, "暂不买入", color=C_DOWN, fontsize=26, fontweight="bold")
+        _le = (_pol.get("last_event") or "")[5:]
+        _lch = _pol.get("last_event_chg") or 0
+        ax2.text(0.06, 0.475, f"政策底冷却中（剩 {_pol.get('remaining', 0)} 个交易日）",
+                 color=C_TXT, fontsize=10)
+        if _lch is None:
+            _t = f"触发：{_le} 监管/官媒发声 → 冷却 {_pol.get('cooldown', 40)} 日"
+        else:
+            _t = f"触发：{_le} 588000 份额 +{_lch*100:.1f}% → 冷却 {_pol.get('cooldown', 40)} 日"
+        ax2.text(0.06, 0.405, _t, color=C_DIM, fontsize=9.5)
+    elif v.get("pending") == "exit":
         ax2.text(0.06, 0.565, "明日开盘清仓", color=C_DOWN, fontsize=24, fontweight="bold")
         ax2.text(0.06, 0.475, f"收盘比值已跌破下轨 {v['last']['lower']:.4f}",
                  color=C_TXT, fontsize=10)
@@ -281,7 +298,13 @@ def draw_panel(fig, gs, d, v, title):
                  + " · 建仓前涨幅 "
                  f"{(v['pos'].get('runup') or 0)*100:+.0f}%", color=C_TXT, fontsize=9)
     elif not ok:
-        ax2.text(0.06, yy - 0.195, "当前不持有任何标的", color=C_DIM, fontsize=9)
+        _pol = v.get("policy") or {}
+        if _pol.get("current_blocked"):
+            ax2.text(0.06, yy - 0.195,
+                     f"当前不持有 · 政策底冷却中（剩 {_pol.get('remaining', 0)} 日）",
+                     color=C_ORANGE, fontsize=9)
+        else:
+            ax2.text(0.06, yy - 0.195, "当前不持有任何标的", color=C_DIM, fontsize=9)
     cm = d.get("combined") or {}
     if cm:
         ann = cm.get("ann_ret")
@@ -309,6 +332,9 @@ def build(d1, d2, now=None):
         headline, hcol = "注意：有一路数据未更新，见下方标注", C_ORANGE
     elif stale:
         headline, hcol = "注意：数据未更新到最新交易日，仅供参考", C_ORANGE
+    elif any((verdict(d).get("policy") or {}).get("current_blocked") for d in (d1, d2)):
+        _rem = max(((verdict(d).get("policy") or {}).get("remaining", 0)) for d in (d1, d2))
+        headline, hcol = f"今天：空仓等待（政策底冷却中，剩 {_rem} 个交易日）", C_ORANGE
     elif any(verdict(d).get("pending") for d in (d1, d2)):
         _acts = []
         for d in (d1, d2):
@@ -317,8 +343,11 @@ def build(d1, d2, now=None):
                 _acts.append(f"{d['scheme']} 明日开盘清仓")
             elif _v.get("pending") == "entry":
                 _acts.append(f"{d['scheme']} 明日开盘买入")
-        headline, hcol = "明天要动手：" + "；".join(
-            a.replace("明日开盘", "开盘") for a in _acts), C_ORANGE
+            elif _v.get("pending") == "blocked":
+                _acts.append(f"{d['scheme']} 政策底冷却中，暂不买入")
+        headline, hcol = ("明天要动手：" if any(
+            _v.get("pending") in ("exit", "entry") for _v in (verdict(d) for d in (d1, d2)))
+            else "") + "；".join(a.replace("明日开盘", "开盘") for a in _acts), C_ORANGE
     elif both_out:
         headline, hcol = "今天：两套方案都空仓，不用操作", C_DOWN
     elif both_in:
@@ -578,6 +607,70 @@ def build_trade_chart(d, out_path):
     return out_path
 
 
+# ───────────────────────── 最近交易表 ─────────────────────────
+def build_recent_table(d1, d2, out_path):
+    """两套方案并排：最近 8 笔交易的买入日/卖出日/持有天数/收益，含当前持仓。"""
+    setup_font()
+    fig = plt.figure(figsize=(12.5, 7.2), dpi=100, facecolor=C_BG)
+
+    def draw(ax, d):
+        ax.axis("off")
+        ax.set_facecolor(C_BG)
+        title = f"{d.get('scheme','')} · 最近 8 笔买入"
+        ax.text(0.0, 1.02, title, color=C_TXT, fontsize=14, fontweight="bold",
+                transform=ax.transAxes, va="bottom")
+        tr = [t for t in (d.get("trades") or []) if t.get("ret") is not None]
+        tr = sorted(tr, key=lambda t: t.get("buy") or "")[-8:][::-1]  # 最新在上
+        if not tr:
+            ax.text(0.0, 0.9, "暂无交易记录", color=C_DIM, fontsize=11, transform=ax.transAxes)
+            return
+        cols = ["买入", "卖出", "持有", "收益"]
+        xs = [0.0, 0.30, 0.62, 0.80]
+        y = 0.90
+        for c, x in zip(cols, xs):
+            ax.text(x, y, c, color=C_DIM, fontsize=10, transform=ax.transAxes)
+        y -= 0.075
+        ax.plot([0.0, 1.0], [y + 0.028, y + 0.028], color=C_GRID, lw=0.8,
+                transform=ax.transAxes, clip_on=False)
+        for t in tr:
+            ret = t["ret"] * 100
+            col = C_UP if ret >= 0 else C_DOWN
+            sell = (t.get("sell") or "持有中")
+            status = t.get("status") or ""
+            ax.text(xs[0], y, (t.get("buy") or "")[2:], color=C_TXT, fontsize=9.5,
+                    transform=ax.transAxes)
+            ax.text(xs[1], y, (sell[2:] if sell != "持有中" else sell),
+                    color=(C_ORANGE if sell == "持有中" else C_TXT), fontsize=9.5,
+                    transform=ax.transAxes)
+            ax.text(xs[2], y, f"{t.get('days','?')}天", color=C_TXT, fontsize=9.5,
+                    transform=ax.transAxes)
+            ax.text(xs[3], y, f"{ret:+.1f}%", color=col, fontsize=11, fontweight="bold",
+                    transform=ax.transAxes)
+            if status == "持有中":
+                ax.text(xs[3] + 0.16, y, "（当前持仓）", color=C_ORANGE, fontsize=8.5,
+                        transform=ax.transAxes)
+            y -= 0.098
+        # 小结
+        rets = [t["ret"] for t in tr]
+        wins = sum(1 for r in rets if r > 0)
+        y -= 0.02
+        ax.plot([0.0, 1.0], [y + 0.03, y + 0.03], color=C_GRID, lw=0.8,
+                transform=ax.transAxes, clip_on=False)
+        ax.text(0.0, y - 0.02, f"最近 {len(rets)} 笔：{wins} 盈 / {len(rets)-wins} 亏，"
+                              f"平均 {sum(rets)/len(rets)*100:+.1f}%",
+                color=C_DIM, fontsize=10, transform=ax.transAxes)
+
+    ax1 = fig.add_axes([0.05, 0.10, 0.42, 0.80])
+    ax2 = fig.add_axes([0.52, 0.10, 0.42, 0.80])
+    draw(ax1, d1)
+    draw(ax2, d2)
+    fig.text(0.05, 0.96, "最近交易 · 每笔买入后的实际收益（已清仓＝已实现，持有中＝浮盈浮亏）",
+             color=C_DIM, fontsize=10)
+    fig.savefig(out_path, facecolor=C_BG, dpi=100)
+    plt.close(fig)
+    return out_path
+
+
 def load_json(name):
     p = OUT_DIR / name
     if not p.exists():
@@ -586,7 +679,7 @@ def load_json(name):
     # 适配绘图函数需要的结构
     return dict(
         scheme=d["scheme"], date=d.get("date"), rows=d["rows"],
-        signal=d.get("signal"),
+        signal=d.get("signal"), policy=d.get("policy") or {},
         growth_name=d["growth_name"],
         div_name=d["div_name"], band=0.01, window=20,
         combined={"current_position": d["position"],
@@ -633,6 +726,14 @@ def main():
         if v.get("pending") == "entry":
             return (f"{d['scheme']}｜空仓，收盘已上穿，"
                     f"明日开盘买入（{d['growth_name']} 现 {v['last']['growth']:,.0f}）")
+        if v.get("pending") == "blocked":
+            _pol = v.get("policy") or {}
+            return (f"{d['scheme']}｜空仓，政策底冷却中（剩 {_pol.get('remaining', 0)} 日），"
+                    f"暂不买入（{d['growth_name']} 现 {v['last']['growth']:,.0f}）")
+        _pol = v.get("policy") or {}
+        if _pol.get("current_blocked"):
+            return (f"{d['scheme']}｜涨到 {v['buy_trigger']:,.0f} 才买，还差 {abs(v['need_up'])*100:.1f}%"
+                    f"（现 {v['last']['growth']:,.0f}）｜政策底冷却中（剩 {_pol.get('remaining', 0)} 日）")
         if v["in_growth"]:
             return (f"{d['scheme']}｜满仓，{d['growth_name']} 跌到 "
                     f"{v['sell_trigger']:,.0f} 就清仓"
@@ -644,6 +745,9 @@ def main():
     date_s = datetime.date.today().strftime("%m-%d")
     if any(not d.get("rows") for d in (d1, d2)):
         title = f"{date_s} · 有方案数据未更新，仅图供参考"
+    elif any((verdict(d).get("policy") or {}).get("current_blocked") for d in (d1, d2)):
+        _rem = max(((verdict(d).get("policy") or {}).get("remaining", 0)) for d in (d1, d2))
+        title = f"{date_s} · 空仓等待，政策底冷却中（剩 {_rem} 个交易日）"
     elif v1.get("pending") or v2.get("pending"):
         _acts = []
         for _d, _v in ((d1, v1), (d2, v2)):
@@ -651,6 +755,8 @@ def main():
                 _acts.append(f"{_d['scheme']} 开盘清仓")
             elif _v.get("pending") == "entry":
                 _acts.append(f"{_d['scheme']} 开盘买入")
+            elif _v.get("pending") == "blocked":
+                _acts.append(f"{_d['scheme']} 政策底冷却")
         title = f"{date_s} · 明天要动手：{'、'.join(_acts)}"
     elif not v1["in_growth"] and not v2["in_growth"]:
         title = f"{date_s} · 两套都空仓，今天不用操作"
@@ -678,6 +784,12 @@ def main():
                 trade_imgs.append(_p)
         except Exception as _e:  # noqa: BLE001
             print(f"[chart] {_d.get('scheme')} 交易图失败: {_e}")
+    try:
+        _rt = build_recent_table(d1, d2, str(OUT_DIR / "recent_trades.png"))
+        if _rt:
+            trade_imgs.append(_rt)
+    except Exception as _e:  # noqa: BLE001
+        print(f"[chart] 最近交易表失败: {_e}")
     ok = feishu_send_post(str(png), title, lines,
                           key_suffix=" 盘中" if _intraday else "", data_date=_dd,
                           extra_images=trade_imgs)

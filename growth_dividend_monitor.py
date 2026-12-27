@@ -324,25 +324,41 @@ def fetch_eastmoney(code: str, days: int) -> list[dict] | None:
 
 
 def load_cache(index_code: str) -> dict | None:
-    """返回完整缓存 payload {version, records, saved_at?}; 无/失效/不足返回 None。"""
+    """返回完整缓存 payload {version, records, saved_at?}; 无/失效/不足返回 None。
+
+    同时看本方案目录和另一套方案的目录（000922 共用），取「数据最新」的那份；
+    超过 400 天的视为损坏（例如历史上写坏的 2019 年那份），不能挡住好缓存。
+    """
+    today = now_cn().date()
+    best, best_date, best_dir = None, "", None
     for _dir in (CACHE_DIR, OTHER_CACHE_DIR):
         cache_file = _dir / f"{index_code}.json"
         if not cache_file.exists():
             continue
         try:
             data = json.loads(cache_file.read_text(encoding="utf-8"))
-            # 版本锁: 策略参数变更后旧缓存自动失效, 强制重抓
             if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
                 continue
             records = data.get("records")
-            if isinstance(records, list) and len(records) >= 15:
-                if _dir is not CACHE_DIR:
-                    print(f"  [缓存] {index_code} 本目录缺失，借用 {_dir.name}")
-                    save_cache(index_code, records)   # 顺手落一份到自己目录
-                return data
+            if not isinstance(records, list) or len(records) < 15:
+                continue
+            _ld = max((r.get("date") or "" for r in records), default="")
+            try:
+                if (today - datetime.strptime(_ld, "%Y-%m-%d").date()).days > 400:
+                    continue          # 损坏缓存，跳过
+            except Exception:
+                continue
+            if _ld > best_date:
+                best, best_date, best_dir = data, _ld, _dir
         except Exception:
             continue
-    return None
+    if best is not None and best_dir is not CACHE_DIR:
+        print(f"  [缓存] {index_code} 使用另一方案的较新缓存（截至 {best_date}）")
+        try:
+            save_cache(index_code, best.get("records") or [])
+        except Exception:
+            pass
+    return best
 
 
 def save_cache(index_code: str, records: list[dict]):
@@ -350,6 +366,113 @@ def save_cache(index_code: str, records: list[dict]):
                "saved_at": now_cn().isoformat(timespec="seconds")}
     (CACHE_DIR / f"{index_code}.json").write_text(
         json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+# ─── 政策底（国家队 ETF 申购）冷却规则 ─────────────────────
+# 判定依据: 588000(科创50ETF) 单日份额增幅 ≥ 4% → 疑似政策底(国家队进场)
+# 之后 40 个交易日内不买入（卖出不受影响）
+POLICY_BOTTOM_ENABLED = True
+POLICY_ETF_CODE = "588000"
+POLICY_SHARE_JUMP = 0.04
+POLICY_COOLDOWN = 40
+POLICY_SEED = Path(__file__).resolve().parent / "data" / "etf_share_588000_daily.json"
+POLICY_CACHE = CACHE_DIR / "etf_share_588000.json"
+POLICY_OFFICIAL = Path(__file__).resolve().parent / "data" / "policy_official_events.json"
+
+
+def load_official_events():
+    """手工维护的监管/官媒发声事件表 [{date, source, note}]，返回 {date: meta}"""
+    try:
+        data = json.loads(POLICY_OFFICIAL.read_text(encoding="utf-8"))
+        return {e["date"]: e for e in data if e.get("date")}
+    except Exception:
+        return {}
+
+
+def _sse_etf_share(date_str):
+    """上交所 ETF 份额（万份）；失败返回 None"""
+    import urllib.request as _u, urllib.parse as _p
+    params = {"sqlId": "COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L",
+              "STAT_DATE": date_str, "pageHelp.pageSize": "1200",
+              "pageHelp.pageNo": "1", "pageHelp.beginPage": "1",
+              "pageHelp.cacheSize": "1", "isPagination": "true"}
+    url = "https://query.sse.com.cn/commonQuery.do?" + _p.urlencode(params)
+    for _ in range(3):
+        try:
+            req = _u.Request(url, headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                "Referer": "https://www.sse.com.cn/", "Accept": "*/*"})
+            with _u.urlopen(req, timeout=25) as r:
+                d = json.loads(r.read().decode())
+            for row in ((d.get("pageHelp") or {}).get("data") or []):
+                if row.get("SEC_CODE") == POLICY_ETF_CODE:
+                    return float(row.get("TOT_VOL"))
+            return None
+        except Exception:
+            time.sleep(1.5)
+    return None
+
+
+def load_policy_shares(master_dates):
+    """历史种子 + 最近增量；返回 {date: 份额（万份）}"""
+    sh = {}
+    for src in (POLICY_SEED, POLICY_CACHE):
+        try:
+            if src.exists():
+                sh.update(json.loads(src.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    missing = [d for d in master_dates if d not in sh or sh.get(d) is None]
+    for d in missing[-10:]:
+        v = _sse_etf_share(d)
+        if v:
+            sh[d] = v
+            print(f"  [政策底] 抓取 {d} 份额 {v:.0f} 万份")
+    try:
+        POLICY_CACHE.write_text(json.dumps(
+            {d: sh.get(d) for d in master_dates if sh.get(d) is not None},
+            ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+    return sh
+
+
+def policy_bottom_info(master_dates):
+    """返回 (事件字典{日期: 当日份额涨幅}, 冷却日期集合, 当前剩余冷却交易日数)"""
+    if not POLICY_BOTTOM_ENABLED:
+        return {}, set(), 0
+    try:
+        sh = load_policy_shares(master_dates)
+    except Exception as e:
+        print(f"  [政策底] 份额数据加载失败: {e}")
+        return {}, set(), 0
+    events = {}
+    for i in range(1, len(master_dates)):
+        a, b = sh.get(master_dates[i - 1]), sh.get(master_dates[i])
+        if a and b and b / a - 1 >= POLICY_SHARE_JUMP:
+            events[master_dates[i]] = b / a - 1
+    # 监管/官媒发声事件（手工表）也作为政策底事件
+    _official = load_official_events()
+    for _d in _official:
+        if _d not in events:
+            events[_d] = None
+    idx = {d: i for i, d in enumerate(master_dates)}
+    blocked = set()
+    for e in events:
+        j = idx.get(e)
+        if j is None:
+            continue
+        for k in range(0, POLICY_COOLDOWN):
+            if j + k < len(master_dates):
+                blocked.add(master_dates[j + k])
+    remain = 0
+    for e in events:
+        j = idx.get(e)
+        if j is not None:
+            left = POLICY_COOLDOWN - (len(master_dates) - 1 - j)
+            if left > 0:
+                remain = max(remain, left)
+    return events, blocked, remain
 
 
 def load_long_csv_data() -> dict[str, list[dict]] | None:
@@ -428,10 +551,31 @@ def get_index_data(index_info: dict) -> list[dict] | None:
         ("东方财富", lambda: fetch_eastmoney(code, days)),
     ]
 
+    # 参考日期：今天往前 20 天，或已有缓存的最新日（取更近者）
+    _today_d = now_cn().date()
+    _ref_date = _today_d - timedelta(days=20)
+    try:
+        if cached:
+            _cl = datetime.strptime(max(r.get("date") or "" for r in cached)[:10], "%Y-%m-%d").date()
+            if _cl > _ref_date:
+                _ref_date = _cl
+    except Exception:
+        pass
+
     for name, fetcher in sources:
         try:
             records = fetcher()
             if records and len(records) >= 15:
+                # 数据陈旧校验：新浪对 000922 会返回 2019 年的旧数据，不能当有效数据
+                try:
+                    _last = max(r.get("date") or "" for r in records)[:10]
+                    _ld = datetime.strptime(_last, "%Y-%m-%d").date()
+                    if _ld < _ref_date:
+                        print(f"  [{name}] 数据陈旧（最后 {_last}，早于 {_ref_date}），丢弃并尝试下一源")
+                        time.sleep(0.5)
+                        continue
+                except Exception:
+                    pass
                 save_cache(code, records)
                 return records
             print(f"  [{name}] 数据不足, 尝试下一源")
@@ -719,7 +863,7 @@ def _current_position_info(combined: dict, cyb_closes: list, master_dates: list)
 
 def simulate_enhanced(master_dates, sig_by_date, stock_open, stock_close,
                       div_open, div_close, div_on, schedule=SCHEDULE,
-                      top3_override=None, index_closes=None):
+                      top3_override=None, index_closes=None, entry_block=None):
     """创红方案净值模拟: 开盘价执行, T-1收盘信号→T开盘; 含 ONE_WAY_FEE; 退市→末日后0。
 
     - div_on=False: 红利期空仓(=1.0)  ← 创红方案采用此口径
@@ -743,6 +887,8 @@ def simulate_enhanced(master_dates, sig_by_date, stock_open, stock_close,
     nav = [1.0] * n
     positions = [None] * n
     cur_w = 1.0
+    if init == 1 and entry_block and master_dates[trade_date] in entry_block:
+        init = 0       # 政策底冷却期，不建仓
     if init == 1:
         codes = _resolve_bucket(master_dates[trade_date], top3_override)
         o0, c0 = basket_oc(trade_date, codes)
@@ -808,14 +954,24 @@ def simulate_enhanced(master_dates, sig_by_date, stock_open, stock_close,
                     idr = 1.0
                 dayfac = ov * idr
             else:
-                codes = _resolve_bucket(master_dates[i], top3_override)
-                o1, c1 = basket_oc(i, codes)
-                dayfac = ov * (1 - ONE_WAY_FEE) * (c1 / o1)
-                cur_codes = codes
-                # 建仓日: 依建仓前指数从低点涨幅, 判定本成长期仓位系数
-                cur_w = _half_pos_weight(master_dates, i, index_closes)
-                if HALF_POS_ENABLED:
-                    dayfac = 1.0 + cur_w * (dayfac - 1.0)
+                if entry_block and master_dates[i] in entry_block:
+                    tgt = 0          # 政策底冷却期：不买入，保持空仓
+                    if div_on:
+                        dc_cur = div_close[i]
+                        do_cur = div_open[i]
+                        idr = dc_cur / do_cur if (do_cur and do_cur > 0) else 1.0
+                    else:
+                        idr = 1.0
+                    dayfac = ov * idr
+                else:
+                    codes = _resolve_bucket(master_dates[i], top3_override)
+                    o1, c1 = basket_oc(i, codes)
+                    dayfac = ov * (1 - ONE_WAY_FEE) * (c1 / o1)
+                    cur_codes = codes
+                    # 建仓日: 依建仓前指数从低点涨幅, 判定本成长期仓位系数
+                    cur_w = _half_pos_weight(master_dates, i, index_closes)
+                    if HALF_POS_ENABLED:
+                        dayfac = 1.0 + cur_w * (dayfac - 1.0)
         nav[i] = nav[i - 1] * dayfac
         positions[i] = tgt
         pos = tgt
@@ -1895,6 +2051,9 @@ def compute_combined_strategy(top3_override=None) -> dict | None:
         _cf_relief = overheat_relief_estimate(cyb_closes, master_dates,
                                              OVERHEAT_LOOKBACK, OVERHEAT_THRESH)
 
+        # ── 政策底冷却（588000 份额单日跳增 ≥4% 后 40 个交易日内不买入）──
+        _pb_events, _pb_blocked, _pb_remain = policy_bottom_info(master_dates)
+
         # 个股 hfq (乐视退市特例 qfq)
         stock_open, stock_close = {}, {}
         for code in STOCK_CODES:
@@ -1925,7 +2084,8 @@ def compute_combined_strategy(top3_override=None) -> dict | None:
         nav, positions = simulate_enhanced(master_dates, sig_by_date,
                                            stock_open, stock_close, None, None, False,
                                            top3_override=top3_override,
-                                           index_closes=cyb_closes)
+                                           index_closes=cyb_closes,
+                                           entry_block=_pb_blocked)
 
         dates_dt = [dt.strptime(d, "%Y-%m-%d") for d in master_dates]
         combined_annual = compute_annual_returns(dates_dt, nav)
@@ -1982,6 +2142,16 @@ def compute_combined_strategy(top3_override=None) -> dict | None:
             "growth_entry_profit": growth_entry_profit_map(master_dates, positions, nav),
             "final_nav": nav[-1], "start_date": master_dates[0], "end_date": master_dates[-1],
             "max_dd": mdd, "total_ret": total, "ann_ret": ann,
+            "policy_bottom": {
+                "enabled": POLICY_BOTTOM_ENABLED,
+                "thresh": POLICY_SHARE_JUMP,
+                "cooldown": POLICY_COOLDOWN,
+                "events": sorted(_pb_events),
+                "current_blocked": bool(master_dates and master_dates[-1] in _pb_blocked),
+                "remaining": _pb_remain,
+                "last_event": sorted(_pb_events)[-1] if _pb_events else None,
+                "last_event_chg": _pb_events.get(sorted(_pb_events)[-1]) if _pb_events else None,
+            },
             "overheat_filter": {
                 "enabled": OVERHEAT_FILTER_ENABLED,
                 "thresh": OVERHEAT_THRESH,
@@ -3180,6 +3350,7 @@ def write_chart_json(path, scheme, result, combined, prep, basket_info, days=260
             "perf": {"ann": (combined or {}).get("ann_ret"),
                      "mdd": (combined or {}).get("max_dd"),
                      "ytd": ytd, "dd_now": dd_now},
+            "policy": (combined or {}).get("policy_bottom") or {},
         }
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
