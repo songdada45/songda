@@ -470,41 +470,39 @@ def load_policy_shares(master_dates):
 
 
 def policy_bottom_info(master_dates):
-    """返回 (事件字典{日期: 当日份额涨幅}, 冷却日期集合, 当前剩余冷却交易日数)"""
+    """政策底识别（v2）
+
+    两类信号性质相反（2020-11~2026-12 实测）:
+      - 588000 份额单日 ≥4%：国家队护盘式申购 → 之后市场仍下跌 → 触发冷却（N 日不买入）
+      - 监管/官媒发声：政策底确认 → 之后市场多为上涨 → 解除冷却
+    返回 (份额事件字典, 官方事件字典, 冷却日期集合, 当前剩余冷却交易日数)
+    """
     if not POLICY_BOTTOM_ENABLED:
-        return {}, set(), 0
+        return {}, {}, set(), 0
     try:
         sh = load_policy_shares(master_dates)
     except Exception as e:
         print(f"  [政策底] 份额数据加载失败: {e}")
-        return {}, set(), 0
+        return {}, {}, set(), 0
     events = {}
     for i in range(1, len(master_dates)):
         a, b = sh.get(master_dates[i - 1]), sh.get(master_dates[i])
         if a and b and b / a - 1 >= POLICY_SHARE_JUMP:
             events[master_dates[i]] = b / a - 1
-    # 监管/官媒发声事件（手工表）也作为政策底事件
-    _official = load_official_events()
-    for _d in _official:
-        if _d not in events:
-            events[_d] = None
+    official = load_official_events()
     idx = {d: i for i, d in enumerate(master_dates)}
+    off_idx = {idx[d] for d in official if d in idx}
     blocked = set()
-    for e in events:
-        j = idx.get(e)
-        if j is None:
-            continue
-        for k in range(0, POLICY_COOLDOWN):
-            if j + k < len(master_dates):
-                blocked.add(master_dates[j + k])
-    remain = 0
-    for e in events:
-        j = idx.get(e)
-        if j is not None:
-            left = POLICY_COOLDOWN - (len(master_dates) - 1 - j)
-            if left > 0:
-                remain = max(remain, left)
-    return events, blocked, remain
+    cool_until = -1
+    for i, d in enumerate(master_dates):
+        if d in events:
+            cool_until = max(cool_until, i + POLICY_COOLDOWN - 1)
+        if i in off_idx:
+            cool_until = -1          # 官方发声 → 政策底确认 → 解除冷却
+        if i <= cool_until:
+            blocked.add(d)
+    remain = max(0, cool_until - (len(master_dates) - 1) + 1)
+    return events, official, blocked, remain
 
 
 def load_long_csv_data() -> dict[str, list[dict]] | None:
@@ -2084,7 +2082,7 @@ def compute_combined_strategy(top3_override=None) -> dict | None:
                                              OVERHEAT_LOOKBACK, OVERHEAT_THRESH)
 
         # ── 政策底冷却（588000 份额单日跳增 ≥4% 后 40 个交易日内不买入）──
-        _pb_events, _pb_blocked, _pb_remain = policy_bottom_info(master_dates)
+        _pb_events, _pb_official, _pb_blocked, _pb_remain = policy_bottom_info(master_dates)
 
         # 个股 hfq (乐视退市特例 qfq)
         stock_open, stock_close = {}, {}
@@ -2179,6 +2177,7 @@ def compute_combined_strategy(top3_override=None) -> dict | None:
                 "thresh": POLICY_SHARE_JUMP,
                 "cooldown": POLICY_COOLDOWN,
                 "events": sorted(_pb_events),
+                "official_events": sorted(_pb_official),
                 "current_blocked": bool(master_dates and master_dates[-1] in _pb_blocked),
                 "remaining": _pb_remain,
                 "last_event": sorted(_pb_events)[-1] if _pb_events else None,
