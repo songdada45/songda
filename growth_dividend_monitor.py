@@ -182,8 +182,40 @@ _SCHEDULE_EFFECTIVE = {
     "2023-06-12": ["300750", "300308", "300760"], "2023-12-11": ["300750", "300308", "300274"],
     "2024-06-11": ["300750", "300308", "300274"], "2024-12-09": ["300750", "300308", "300502"],
     "2025-06-16": ["300750", "300308", "300502"], "2025-12-15": ["300750", "300308", "300502"],
-    "2026-06-15": ["300750", "300308", "300502"],   # 当前期 (与国证官网 2026-07-31 快照一致)
+    "2026-06-15": ["300750", "300308", "300502"],   # 与国证官网 2026-07-31 快照一致
+    "2026-12-14": ["300750", "300308", "300502"],   # 国证2026-11-30权重快照 TOP3(宁德时代/中际旭创/新易盛)
 }
+
+def _latest_effective_upto(today=None):
+    """最近一个已经生效的样本生效日（6月/12月第二个周五的下一交易日）"""
+    if today is None:
+        today = today_cn()
+    cands = []
+    for y in (today.year - 1, today.year, today.year + 1):
+        for m in (6, 12):
+            eff = _next_trading_day(_second_friday(y, m))
+            if eff <= today:
+                cands.append(eff)
+    return max(cands) if cands else None
+
+
+def auto_extend_schedule(live_codes):
+    """国证换样后自动补录: 最近生效日未登记 → 用国证实时 TOP3 自动补一期。"""
+    if not live_codes:
+        return False
+    eff = _latest_effective_upto()
+    if eff is None:
+        return False
+    effs = eff.isoformat()
+    if effs in _SCHEDULE_EFFECTIVE:
+        return False
+    _SCHEDULE_EFFECTIVE[effs] = list(live_codes)
+    _ex = _shift_trading(effs, -ANNOUNCE_GAP + EXEC_DELAY)
+    SCHEDULE[_ex] = list(live_codes)
+    EFFECTIVE_BY_EXEC[_ex] = effs
+    print(f"  [名单] 自动补录 {effs} 期 TOP3: {live_codes}（国证实时权重）")
+    return True
+
 
 # 21 期 TOP3; 执行日(发布日+EXEC_DELAY) → TOP3 ; 驱动 get_bucket_codes / simulate / 回测
 SCHEDULE = {_shift_trading(eff, -ANNOUNCE_GAP + EXEC_DELAY): codes
@@ -2249,6 +2281,10 @@ def get_current_basket_info() -> dict:
     today = today_cn()
     tstr = today.strftime("%Y-%m-%d")
     live = fetch_cyb50_top3()
+    try:
+        auto_extend_schedule([x["code"] for x in live] if live else [])
+    except Exception as _e:
+        print(f"  [名单] 自动补录异常: {_e}")
     hard = get_bucket_codes(tstr)
     live_codes = [x["code"] for x in live] if live else []
     live_date = live[0]["date"] if live else ""
