@@ -87,6 +87,12 @@ jobs:
             python kechuang50_monitor.py && break
             echo "科红第 $i 次失败，240s 后重试"; sleep 240
           done
+      - name: 宽基ETF资金流（展示用，不参与买卖规则）
+        if: always()
+        continue-on-error: true
+        run: |
+          python etf_flow.py || echo "etf_flow 失败，跳过"
+
       - name: 取数据日
         id: dd
         if: always()

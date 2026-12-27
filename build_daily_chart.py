@@ -368,7 +368,18 @@ def build(d1, d2, now=None):
 
     # footer
     axf = fig.add_subplot(gs[3, 0]); axf.axis("off")
-    axf.text(0, 0.55, f"更新 {now:%Y-%m-%d %H:%M}   ·   红底＝满仓期，绿底＝空仓期",
+    _fl = None
+    try:
+        _fp = OUT_DIR / "etf_flow.json"
+        if _fp.exists():
+            _fl = json.loads(_fp.read_text(encoding="utf-8"))
+    except Exception:
+        _fl = None
+    _fltxt = ""
+    if _fl:
+        _fltxt = (f"   ·   宽基ETF净申购 今日 {_fl.get('today', 0):+.1f}亿 / "
+                  f"近5日 {_fl.get('d5', 0):+.1f}亿")
+    axf.text(0, 0.55, f"更新 {now:%Y-%m-%d %H:%M}   ·   红底＝满仓期，绿底＝空仓期{_fltxt}",
              color=C_DIM, fontsize=9, transform=axf.transAxes)
     axf.text(0, 0.10, "比值上穿上轨＝买入，下破下轨＝清仓；买卖点按均线估算，每天会变",
              color=C_GRAY, fontsize=8.5, transform=axf.transAxes)
