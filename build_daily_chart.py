@@ -209,7 +209,7 @@ def draw_panel(fig, gs, d, v, title):
     elif v.get("pending") == "entry":
         _sub = "收盘已上穿上轨 · 明日开盘买入"
     elif v.get("pending") == "blocked":
-        _sub = "政策底冷却中 · 暂不买入"
+        _sub = "护盘冷却中 · 暂不买入"
     ax2.text(0.06, 0.855, _sub, color=C_DIM, fontsize=10, va="top")
 
     # 状态条
@@ -244,7 +244,7 @@ def draw_panel(fig, gs, d, v, title):
         ax2.text(0.06, 0.565, "暂不买入", color=C_DOWN, fontsize=26, fontweight="bold")
         _le = (_pol.get("last_event") or "")[5:]
         _lch = _pol.get("last_event_chg") or 0
-        ax2.text(0.06, 0.475, f"政策底冷却中（剩 {_pol.get('remaining', 0)} 个交易日）",
+        ax2.text(0.06, 0.475, f"护盘冷却中（剩 {_pol.get('remaining', 0)} 个交易日）",
                  color=C_TXT, fontsize=10)
         if _lch is None:
             _t = f"触发：{_le} 监管/官媒发声 → 冷却 {_pol.get('cooldown', 40)} 日"
@@ -301,7 +301,7 @@ def draw_panel(fig, gs, d, v, title):
         _pol = v.get("policy") or {}
         if _pol.get("current_blocked"):
             ax2.text(0.06, yy - 0.195,
-                     f"当前不持有 · 政策底冷却中（剩 {_pol.get('remaining', 0)} 日）",
+                     f"当前不持有 · 护盘冷却中（剩 {_pol.get('remaining', 0)} 日）",
                      color=C_ORANGE, fontsize=9)
         else:
             ax2.text(0.06, yy - 0.195, "当前不持有任何标的", color=C_DIM, fontsize=9)
@@ -334,7 +334,7 @@ def build(d1, d2, now=None):
         headline, hcol = "注意：数据未更新到最新交易日，仅供参考", C_ORANGE
     elif any((verdict(d).get("policy") or {}).get("current_blocked") for d in (d1, d2)):
         _rem = max(((verdict(d).get("policy") or {}).get("remaining", 0)) for d in (d1, d2))
-        headline, hcol = f"今天：空仓等待（政策底冷却中，剩 {_rem} 个交易日）", C_ORANGE
+        headline, hcol = f"今天：空仓等待（护盘冷却中，剩 {_rem} 个交易日）", C_ORANGE
     elif any(verdict(d).get("pending") for d in (d1, d2)):
         _acts = []
         for d in (d1, d2):
@@ -344,7 +344,7 @@ def build(d1, d2, now=None):
             elif _v.get("pending") == "entry":
                 _acts.append(f"{d['scheme']} 明日开盘买入")
             elif _v.get("pending") == "blocked":
-                _acts.append(f"{d['scheme']} 政策底冷却中，暂不买入")
+                _acts.append(f"{d['scheme']} 护盘冷却中，暂不买入")
         headline, hcol = ("明天要动手：" if any(
             _v.get("pending") in ("exit", "entry") for _v in (verdict(d) for d in (d1, d2)))
             else "") + "；".join(a.replace("明日开盘", "开盘") for a in _acts), C_ORANGE
@@ -728,12 +728,12 @@ def main():
                     f"明日开盘买入（{d['growth_name']} 现 {v['last']['growth']:,.0f}）")
         if v.get("pending") == "blocked":
             _pol = v.get("policy") or {}
-            return (f"{d['scheme']}｜空仓，政策底冷却中（剩 {_pol.get('remaining', 0)} 日），"
+            return (f"{d['scheme']}｜空仓，护盘冷却中（剩 {_pol.get('remaining', 0)} 日），"
                     f"暂不买入（{d['growth_name']} 现 {v['last']['growth']:,.0f}）")
         _pol = v.get("policy") or {}
         if _pol.get("current_blocked"):
             return (f"{d['scheme']}｜涨到 {v['buy_trigger']:,.0f} 才买，还差 {abs(v['need_up'])*100:.1f}%"
-                    f"（现 {v['last']['growth']:,.0f}）｜政策底冷却中（剩 {_pol.get('remaining', 0)} 日）")
+                    f"（现 {v['last']['growth']:,.0f}）｜护盘冷却中（剩 {_pol.get('remaining', 0)} 日）")
         if v["in_growth"]:
             return (f"{d['scheme']}｜满仓，{d['growth_name']} 跌到 "
                     f"{v['sell_trigger']:,.0f} 就清仓"
@@ -747,7 +747,7 @@ def main():
         title = f"{date_s} · 有方案数据未更新，仅图供参考"
     elif any((verdict(d).get("policy") or {}).get("current_blocked") for d in (d1, d2)):
         _rem = max(((verdict(d).get("policy") or {}).get("remaining", 0)) for d in (d1, d2))
-        title = f"{date_s} · 空仓等待，政策底冷却中（剩 {_rem} 个交易日）"
+        title = f"{date_s} · 空仓等待，护盘冷却中（剩 {_rem} 个交易日）"
     elif v1.get("pending") or v2.get("pending"):
         _acts = []
         for _d, _v in ((d1, v1), (d2, v2)):
@@ -756,7 +756,7 @@ def main():
             elif _v.get("pending") == "entry":
                 _acts.append(f"{_d['scheme']} 开盘买入")
             elif _v.get("pending") == "blocked":
-                _acts.append(f"{_d['scheme']} 政策底冷却")
+                _acts.append(f"{_d['scheme']} 护盘冷却")
         title = f"{date_s} · 明天要动手：{'、'.join(_acts)}"
     elif not v1["in_growth"] and not v2["in_growth"]:
         title = f"{date_s} · 两套都空仓，今天不用操作"
